@@ -80,7 +80,7 @@ export default function ResearchPage() {
       }
 
       setLastPageSize(newPapers.length)
-      if (data.total !== undefined) setTotal(data.total)
+      if (data.total !== undefined) setTotal(parseInt(String(data.total), 10))
     } catch {
       if (!append) {
         setResults([
@@ -113,11 +113,8 @@ export default function ResearchPage() {
     fetchPapers(results.length, true)
   }
 
-  // Show More if: we know total and there are more, OR last fetch returned a full page (n8n doesn't return total)
-  const hasMore = results.length > 0 && (
-    (total > 0 && total > results.length) ||
-    (total === 0 && lastPageSize === 10)
-  )
+  // Show More if last fetch returned a full page (10 results) — stop when partial page comes back
+  const hasMore = results.length > 0 && lastPageSize >= 10
 
   return (
     <div className="flex h-screen flex-col">
@@ -242,7 +239,7 @@ export default function ResearchPage() {
 
         {results.length > 0 && (
           <p className="mb-3 text-xs" style={{ color: 'var(--chad-text-muted)' }}>
-            Showing {results.length} of {total > 0 ? total.toLocaleString() : '—'} results
+            Showing {results.length} results
           </p>
         )}
 
@@ -365,7 +362,7 @@ export default function ResearchPage() {
               {isLoadingMore ? (
                 <Loader2 size={14} className="animate-spin" />
               ) : null}
-              {isLoadingMore ? 'Loading...' : `Show more (${total - results.length} remaining)`}
+              {isLoadingMore ? 'Loading...' : 'Show more results'}
             </button>
           </div>
         )}
