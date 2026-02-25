@@ -1,6 +1,6 @@
 'use client'
 
-import { useState } from 'react'
+import { useState, useEffect } from 'react'
 import {
   Plus,
   Search,
@@ -23,22 +23,56 @@ interface Note {
   updatedAt: string
 }
 
+const STORAGE_KEY = 'chad-notes'
+
+const defaultNotes: Note[] = [
+  {
+    id: '1',
+    title: 'Welcome to Chad Notes',
+    content:
+      'This is your note-taking space. Create notes, link them to research papers, and use AI to summarize and enhance your study materials.\n\n## Features\n- Rich text editing\n- AI summarization\n- Tag organization\n- Share notes with study partners\n- Link notes to PubMed papers',
+    tags: ['getting-started'],
+    isShared: false,
+    createdAt: new Date().toISOString(),
+    updatedAt: new Date().toISOString(),
+  },
+]
+
+function loadNotes(): Note[] {
+  if (typeof window === 'undefined') return defaultNotes
+  try {
+    const stored = localStorage.getItem(STORAGE_KEY)
+    if (stored) return JSON.parse(stored) as Note[]
+  } catch {
+    // ignore parse errors
+  }
+  return defaultNotes
+}
+
+function saveNotesToStorage(notes: Note[]) {
+  try {
+    localStorage.setItem(STORAGE_KEY, JSON.stringify(notes))
+  } catch {
+    // ignore storage errors
+  }
+}
+
 export default function NotesPage() {
-  const [notes, setNotes] = useState<Note[]>([
-    {
-      id: '1',
-      title: 'Welcome to Chad Notes',
-      content:
-        'This is your note-taking space. Create notes, link them to research papers, and use AI to summarize and enhance your study materials.\n\n## Features\n- Rich text editing\n- AI summarization\n- Tag organization\n- Share notes with study partners\n- Link notes to PubMed papers',
-      tags: ['getting-started'],
-      isShared: false,
-      createdAt: new Date().toISOString(),
-      updatedAt: new Date().toISOString(),
-    },
-  ])
-  const [selectedNote, setSelectedNote] = useState<Note | null>(notes[0])
+  const [notes, setNotes] = useState<Note[]>(loadNotes)
+  const [selectedNote, setSelectedNote] = useState<Note | null>(() => {
+    const loaded = loadNotes()
+    return loaded[0] ?? null
+  })
   const [searchQuery, setSearchQuery] = useState('')
-  const [editingContent, setEditingContent] = useState(notes[0]?.content || '')
+  const [editingContent, setEditingContent] = useState(() => {
+    const loaded = loadNotes()
+    return loaded[0]?.content ?? ''
+  })
+
+  // Persist notes to localStorage whenever they change
+  useEffect(() => {
+    saveNotesToStorage(notes)
+  }, [notes])
 
   const createNote = () => {
     const newNote: Note = {
@@ -57,13 +91,18 @@ export default function NotesPage() {
 
   const saveNote = () => {
     if (!selectedNote) return
-    setNotes((prev) =>
-      prev.map((n) =>
-        n.id === selectedNote.id
-          ? { ...n, content: editingContent, updatedAt: new Date().toISOString() }
-          : n
-      )
-    )
+    const updated = { ...selectedNote, content: editingContent, updatedAt: new Date().toISOString() }
+    setNotes((prev) => prev.map((n) => (n.id === selectedNote.id ? updated : n)))
+    setSelectedNote(updated)
+  }
+
+  const deleteNote = () => {
+    if (!selectedNote) return
+    const remaining = notes.filter((n) => n.id !== selectedNote.id)
+    setNotes(remaining)
+    const next = remaining[0] ?? null
+    setSelectedNote(next)
+    setEditingContent(next?.content ?? '')
   }
 
   const filteredNotes = notes.filter(
@@ -136,7 +175,7 @@ export default function NotesPage() {
                 className="mt-1 truncate text-xs"
                 style={{ color: 'var(--chad-text-muted)' }}
               >
-                {note.content.substring(0, 80)}...
+                {note.content.substring(0, 80)}
               </p>
               <div className="mt-2 flex items-center gap-2">
                 <span className="flex items-center gap-1 text-xs" style={{ color: 'var(--chad-text-muted)' }}>
@@ -216,8 +255,10 @@ export default function NotesPage() {
                   Save
                 </button>
                 <button
-                  className="rounded-lg p-1.5 text-xs transition-colors hover:bg-white/5"
+                  onClick={deleteNote}
+                  className="rounded-lg p-1.5 text-xs transition-colors hover:bg-red-500/10"
                   style={{ color: 'var(--chad-danger)' }}
+                  title="Delete note"
                 >
                   <Trash2 size={14} />
                 </button>

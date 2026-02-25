@@ -43,6 +43,7 @@ export default function ResearchPage() {
   const [expandedPaper, setExpandedPaper] = useState<string | null>(null)
   const [activeFilters, setActiveFilters] = useState<string[]>([])
   const [total, setTotal] = useState(0)
+  const [lastPageSize, setLastPageSize] = useState(0)
 
   const toggleFilter = (filter: string) => {
     setActiveFilters((prev) =>
@@ -78,6 +79,7 @@ export default function ResearchPage() {
         setResults(newPapers)
       }
 
+      setLastPageSize(newPapers.length)
       if (data.total !== undefined) setTotal(data.total)
     } catch {
       if (!append) {
@@ -103,6 +105,7 @@ export default function ResearchPage() {
   const handleSearch = () => {
     setResults([])
     setTotal(0)
+    setLastPageSize(0)
     fetchPapers(0, false)
   }
 
@@ -110,7 +113,11 @@ export default function ResearchPage() {
     fetchPapers(results.length, true)
   }
 
-  const hasMore = total > results.length && results.length > 0
+  // Show More if: we know total and there are more, OR last fetch returned a full page (n8n doesn't return total)
+  const hasMore = results.length > 0 && (
+    (total > 0 && total > results.length) ||
+    (total === 0 && lastPageSize === 10)
+  )
 
   return (
     <div className="flex h-screen flex-col">
