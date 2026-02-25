@@ -1,0 +1,134 @@
+{
+  "name": "Chad Research Brain",
+  "nodes": [
+    {
+      "parameters": {
+        "httpMethod": "POST",
+        "path": "chad-research",
+        "responseMode": "responseNode",
+        "options": {}
+      },
+      "id": "webhook",
+      "name": "Webhook",
+      "type": "n8n-nodes-base.webhook",
+      "typeVersion": 2,
+      "position": [200, 300]
+    },
+    {
+      "parameters": {
+        "url": "=https://eutils.ncbi.nlm.nih.gov/entrez/eutils/esearch.fcgi?db=pubmed&term={{ encodeURIComponent($json.body.data.query) }}&retmax={{ $json.body.data.maxResults || 10 }}&retmode=json",
+        "options": {}
+      },
+      "id": "pubmed-search",
+      "name": "PubMed Search",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4,
+      "position": [420, 300]
+    },
+    {
+      "parameters": {
+        "url": "=https://eutils.ncbi.nlm.nih.gov/entrez/eutils/esummary.fcgi?db=pubmed&id={{ $json.esearchresult.idlist.join(',') }}&retmode=json",
+        "options": {}
+      },
+      "id": "pubmed-summary",
+      "name": "PubMed Fetch Details",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4,
+      "position": [640, 300]
+    },
+    {
+      "parameters": {
+        "jsCode": "const result = $input.first().json.result;\nconst uids = result?.uids || [];\n\nconst papers = uids.map(id => {\n  const article = result[id];\n  if (!article) return null;\n  return {\n    id: id,\n    pmid: id,\n    title: article.title || 'Untitled',\n    authors: (article.authors || []).map(a => a.name),\n    abstract: '',\n    journal: article.fulljournalname || article.source || '',\n    date: article.pubdate || '',\n    doi: (article.elocationid || '').replace('doi: ', ''),\n    source: 'pubmed'\n  };\n}).filter(Boolean);\n\nreturn [{ json: { papers, total: String(papers.length) } }];"
+      },
+      "id": "format-results",
+      "name": "Format Results",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [860, 300]
+    },
+    {
+      "parameters": {
+        "jsCode": "const papers = $input.first().json.papers;\nconst query = $('Webhook').first().json.body.data.query;\nconst paperList = papers.map((p, i) => `${i+1}. ${p.title} (${p.journal}, ${p.date})`).join('\\n');\n\nreturn [{\n  json: {\n    model: 'claude-sonnet-4-5-20250929',\n    max_tokens: 300,\n    system: 'You are a medical research assistant. Given a list of paper titles and metadata, provide a brief 2-3 sentence overview of the research landscape for the user query. Be concise and highlight key themes.',\n    messages: [{ role: 'user', content: `Query: ${query}\\n\\nPapers found:\\n${paperList}` }]\n  }\n}];"
+      },
+      "id": "build-overview-request",
+      "name": "Build Overview Request",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [1080, 300]
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "https://api.anthropic.com/v1/messages",
+        "authentication": "predefinedCredentialType",
+        "nodeCredentialType": "anthropicApi",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            { "name": "anthropic-version", "value": "2023-06-01" }
+          ]
+        },
+        "sendBody": true,
+        "contentType": "raw",
+        "rawContentType": "application/json",
+        "body": "={{ JSON.stringify($json) }}"
+      },
+      "id": "call-claude",
+      "name": "Call Claude Overview",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4,
+      "position": [1300, 300],
+      "credentials": {
+        "anthropicApi": {
+          "id": "REPLACE_WITH_YOUR_CREDENTIAL_ID",
+          "name": "Anthropic API"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "jsCode": "const papers = $('Format Results').first().json.papers;\nconst total = $('Format Results').first().json.total;\nconst overview = $input.first().json.content?.[0]?.text || '';\n\nreturn [{\n  json: {\n    papers,\n    overview,\n    total,\n    module: 'research'\n  }\n}];"
+      },
+      "id": "combine",
+      "name": "Combine Results",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [1520, 300]
+    },
+    {
+      "parameters": {
+        "respondWith": "json",
+        "responseBody": "={{ $json }}"
+      },
+      "id": "respond",
+      "name": "Respond",
+      "type": "n8n-nodes-base.respondToWebhook",
+      "typeVersion": 1,
+      "position": [1740, 300]
+    }
+  ],
+  "connections": {
+    "Webhook": {
+      "main": [[{ "node": "PubMed Search", "type": "main", "index": 0 }]]
+    },
+    "PubMed Search": {
+      "main": [[{ "node": "PubMed Fetch Details", "type": "main", "index": 0 }]]
+    },
+    "PubMed Fetch Details": {
+      "main": [[{ "node": "Format Results", "type": "main", "index": 0 }]]
+    },
+    "Format Results": {
+      "main": [[{ "node": "Build Overview Request", "type": "main", "index": 0 }]]
+    },
+    "Build Overview Request": {
+      "main": [[{ "node": "Call Claude Overview", "type": "main", "index": 0 }]]
+    },
+    "Call Claude Overview": {
+      "main": [[{ "node": "Combine Results", "type": "main", "index": 0 }]]
+    },
+    "Combine Results": {
+      "main": [[{ "node": "Respond", "type": "main", "index": 0 }]]
+    }
+  },
+  "settings": { "executionOrder": "v1" }
+}
