@@ -13,9 +13,32 @@ const N8N_RESEARCH_WEBHOOK = process.env.N8N_RESEARCH_WEBHOOK || 'chad-research'
 // Direct PubMed E-utilities base URL (free, no API key needed)
 const PUBMED_BASE = 'https://eutils.ncbi.nlm.nih.gov/entrez/eutils'
 
+// Map UI filter labels to PubMed query additions
+const FILTER_MAP: Record<string, string> = {
+  'Clinical Trial': 'Clinical Trial[pt]',
+  'Review': 'Review[pt]',
+  'Last 5 years': '("last 5 years"[PDat])',
+  'Free Full Text': 'free full text[sb]',
+  'Nursing': 'Nursing[MeSH Terms]',
+}
+
 export async function POST(req: NextRequest) {
   try {
-    const { query, database = 'pubmed', maxResults = 10 } = await req.json()
+    const {
+      query,
+      database = 'pubmed',
+      maxResults = 10,
+      offset = 0,
+      filters = [],
+    } = await req.json()
+
+    // Build query with active filters appended
+    const filterTerms = (filters as string[])
+      .map((f) => FILTER_MAP[f])
+      .filter(Boolean)
+    const fullQuery = filterTerms.length
+      ? `${query} AND ${filterTerms.join(' AND ')}`
+      : query
 
     // Try n8n workflow first
     if (N8N_BASE_URL) {
@@ -28,7 +51,7 @@ export async function POST(req: NextRequest) {
             body: JSON.stringify({
               action: 'search',
               module: 'research',
-              data: { query, database, maxResults },
+              data: { query: fullQuery, database, maxResults, offset },
             }),
           }
         )
@@ -44,7 +67,7 @@ export async function POST(req: NextRequest) {
 
     // Fallback: Direct PubMed API search
     if (database === 'pubmed') {
-      return await searchPubMedDirect(query, maxResults)
+      return await searchPubMedDirect(fullQuery, maxResults, offset)
     }
 
     // For bioRxiv/medRxiv without n8n, return setup message
@@ -58,19 +81,20 @@ export async function POST(req: NextRequest) {
   }
 }
 
-async function searchPubMedDirect(query: string, maxResults: number) {
+async function searchPubMedDirect(query: string, maxResults: number, offset: number) {
   try {
-    // Step 1: Search for IDs
+    // Step 1: Search for IDs with offset for pagination
     const searchUrl = `${PUBMED_BASE}/esearch.fcgi?db=pubmed&term=${encodeURIComponent(
       query
-    )}&retmax=${maxResults}&retmode=json`
+    )}&retmax=${maxResults}&retstart=${offset}&retmode=json`
 
     const searchResp = await fetch(searchUrl)
     const searchData = await searchResp.json()
     const ids = searchData.esearchresult?.idlist || []
+    const total = parseInt(searchData.esearchresult?.count || '0', 10)
 
     if (ids.length === 0) {
-      return NextResponse.json({ papers: [], message: 'No results found' })
+      return NextResponse.json({ papers: [], total, message: 'No results found' })
     }
 
     // Step 2: Fetch details
@@ -92,7 +116,7 @@ async function searchPubMedDirect(query: string, maxResults: number) {
         authors: (article.authors || []).map(
           (a: { name: string }) => a.name
         ),
-        abstract: '', // esummary doesn't include abstracts
+        abstract: '',
         journal: article.fulljournalname || article.source || '',
         date: article.pubdate || '',
         doi: (article.elocationid || '').replace('doi: ', ''),
@@ -100,7 +124,7 @@ async function searchPubMedDirect(query: string, maxResults: number) {
       }
     }).filter(Boolean)
 
-    return NextResponse.json({ papers, total: searchData.esearchresult?.count })
+    return NextResponse.json({ papers, total })
   } catch (error) {
     console.error('PubMed direct search error:', error)
     return NextResponse.json({ papers: [], error: 'PubMed search failed' }, { status: 500 })

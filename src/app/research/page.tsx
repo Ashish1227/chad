@@ -32,43 +32,85 @@ const databases = [
   { id: 'medrxiv', label: 'medRxiv', color: '#fbbf24' },
 ]
 
+const QUICK_FILTERS = ['Clinical Trial', 'Review', 'Last 5 years', 'Free Full Text', 'Nursing']
+
 export default function ResearchPage() {
   const [query, setQuery] = useState('')
   const [results, setResults] = useState<Paper[]>([])
   const [isSearching, setIsSearching] = useState(false)
+  const [isLoadingMore, setIsLoadingMore] = useState(false)
   const [selectedDb, setSelectedDb] = useState('pubmed')
   const [expandedPaper, setExpandedPaper] = useState<string | null>(null)
+  const [activeFilters, setActiveFilters] = useState<string[]>([])
+  const [total, setTotal] = useState(0)
 
-  const handleSearch = async () => {
+  const toggleFilter = (filter: string) => {
+    setActiveFilters((prev) =>
+      prev.includes(filter) ? prev.filter((f) => f !== filter) : [...prev, filter]
+    )
+  }
+
+  const fetchPapers = async (offset: number, append: boolean) => {
     if (!query.trim()) return
-    setIsSearching(true)
+
+    if (append) setIsLoadingMore(true)
+    else setIsSearching(true)
 
     try {
       const response = await fetch('/api/research', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ query, database: selectedDb }),
+        body: JSON.stringify({
+          query,
+          database: selectedDb,
+          filters: activeFilters,
+          offset,
+          maxResults: 10,
+        }),
       })
 
       const data = await response.json()
-      setResults(data.papers || [])
+      const newPapers = data.papers || []
+
+      if (append) {
+        setResults((prev) => [...prev, ...newPapers])
+      } else {
+        setResults(newPapers)
+      }
+
+      if (data.total !== undefined) setTotal(data.total)
     } catch {
-      // Demo mode: show placeholder
-      setResults([
-        {
-          id: '1',
-          title: 'Connect n8n and PubMed to enable live search results',
-          authors: ['Setup Required'],
-          abstract: 'To see real search results, connect your n8n instance and configure the research brain workflow. See the ARCHITECTURE.md file for setup instructions.',
-          journal: 'Chad Setup Guide',
-          date: new Date().toISOString().split('T')[0],
-          source: 'pubmed',
-        },
-      ])
+      if (!append) {
+        setResults([
+          {
+            id: '1',
+            title: 'Connect n8n and PubMed to enable live search results',
+            authors: ['Setup Required'],
+            abstract:
+              'To see real search results, connect your n8n instance and configure the research brain workflow.',
+            journal: 'Chad Setup Guide',
+            date: new Date().toISOString().split('T')[0],
+            source: 'pubmed',
+          },
+        ])
+      }
     } finally {
       setIsSearching(false)
+      setIsLoadingMore(false)
     }
   }
+
+  const handleSearch = () => {
+    setResults([])
+    setTotal(0)
+    fetchPapers(0, false)
+  }
+
+  const handleShowMore = () => {
+    fetchPapers(results.length, true)
+  }
+
+  const hasMore = total > results.length && results.length > 0
 
   return (
     <div className="flex h-screen flex-col">
@@ -150,21 +192,24 @@ export default function ResearchPage() {
 
         {/* Quick Filters */}
         <div className="mt-3 flex flex-wrap gap-2">
-          {['Clinical Trial', 'Review', 'Last 5 years', 'Free Full Text', 'Nursing'].map(
-            (filter) => (
+          {QUICK_FILTERS.map((filter) => {
+            const isActive = activeFilters.includes(filter)
+            return (
               <button
                 key={filter}
+                onClick={() => toggleFilter(filter)}
                 className="flex items-center gap-1 rounded-full border px-3 py-1 text-xs transition-colors hover:bg-white/5"
                 style={{
-                  borderColor: 'var(--chad-border)',
-                  color: 'var(--chad-text-muted)',
+                  borderColor: isActive ? 'var(--chad-primary)' : 'var(--chad-border)',
+                  color: isActive ? 'var(--chad-primary-light)' : 'var(--chad-text-muted)',
+                  background: isActive ? 'var(--chad-primary)18' : 'transparent',
                 }}
               >
                 <Filter size={10} />
                 {filter}
               </button>
             )
-          )}
+          })}
         </div>
       </div>
 
@@ -186,6 +231,12 @@ export default function ResearchPage() {
               </p>
             </div>
           </div>
+        )}
+
+        {results.length > 0 && (
+          <p className="mb-3 text-xs" style={{ color: 'var(--chad-text-muted)' }}>
+            Showing {results.length} of {total > 0 ? total.toLocaleString() : '—'} results
+          </p>
         )}
 
         {results.map((paper) => (
@@ -238,7 +289,7 @@ export default function ResearchPage() {
                 {expandedPaper === paper.id && (
                   <div className="animate-fade-in">
                     <p className="mb-3 text-sm leading-relaxed" style={{ color: 'var(--chad-text-muted)' }}>
-                      {paper.abstract}
+                      {paper.abstract || 'Abstract not available in summary view.'}
                     </p>
                     {paper.aiSummary && (
                       <div
@@ -291,6 +342,26 @@ export default function ResearchPage() {
             </div>
           </div>
         ))}
+
+        {/* Show More */}
+        {hasMore && (
+          <div className="mb-6 flex justify-center">
+            <button
+              onClick={handleShowMore}
+              disabled={isLoadingMore}
+              className="flex items-center gap-2 rounded-lg border px-6 py-2.5 text-sm transition-colors hover:bg-white/5 disabled:opacity-50"
+              style={{
+                borderColor: 'var(--chad-border)',
+                color: 'var(--chad-text-muted)',
+              }}
+            >
+              {isLoadingMore ? (
+                <Loader2 size={14} className="animate-spin" />
+              ) : null}
+              {isLoadingMore ? 'Loading...' : `Show more (${total - results.length} remaining)`}
+            </button>
+          </div>
+        )}
       </div>
     </div>
   )
